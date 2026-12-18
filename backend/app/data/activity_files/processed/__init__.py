@@ -1,1 +1,0 @@
-"""Activity files already processed."""

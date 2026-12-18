@@ -1,87 +1,23 @@
-<div align="center">
-  <img src="logo/brand_logo_dark_theme.png" width="128" height="128">
+# Endurain (Local-First Nimi App)
 
-  # Endurain
+An unofficial, local-first Nimi App adaptation based on [Endurain](https://github.com/endurain-project/endurain) (upstream commit `dece710`, v0.22.3, AGPL-3.0). Not officially sponsored or endorsed by the Endurain project; see [LICENSE](./LICENSE) and [TRADEMARK.md](./TRADEMARK.md).
 
-  <a href="https://translate.codeberg.org/engage/endurain/"><img src="https://translate.codeberg.org/widget/endurain/svg-badge.svg" alt="Translation status"></a>
-  [![License](https://img.shields.io/badge/license-AGPL%20v3-blue)](./LICENSE)
-  [![Release](https://img.shields.io/github/v/release/endurain-project/endurain?label=release&color=blue)](https://github.com/endurain-project/endurain/releases)
-  [![Stars](https://img.shields.io/github/stars/endurain-project/endurain?label=stars&logo=github)](https://github.com/endurain-project/endurain)
-  [![Trademark Policy](https://img.shields.io/badge/trademark-Endurain%E2%84%A2-blue)](./TRADEMARK.md)
+## Highlights
 
-  **A self-hosted fitness tracking service**  
-  Visit Endurain's [Mastodon profile](https://fosstodon.org/@endurain), [Bluesky profile](https://bsky.app/profile/endurain.bsky.social), [Discord server](https://discord.gg/6VUjUq2uZR) and [LinkedIn page](https://www.linkedin.com/company/endurain).
+- **Activities Feed & Detail**: Filterable Run, Trail Run, Road Ride, Gravel Ride, Swim, Walk, and Hike workouts with km/mi unit switching, auto-calculated pace/speed, elevation SVG profiles, 5-zone HR bars, full Add/Edit/Delete, and client-side GPX/TCX import parsing.
+- **Weekly & Monthly Training Analytics**: 8-week and 6-month distance charts, sport volume donut, personal records (5K, 10K, Half Marathon, Longest Ride, Biggest Climb), and 10% rule ramp-rate & training load summary.
+- **Gear & Shoe Mileage Tracker**: Automatic mileage accumulation from linked activities, wear progress bars with **Retire Soon** / **Replace Now** warnings, and Active/Retired lifecycle management.
+- **On-Demand AI Endurance Coach** (`coach` slot via Nimi Runtime): 10% rule ramp & HR zone insights, next-week training plan generator, and quick text-to-activity log parser with 1-click saving.
+- **Cross-App Integration (`io.github.nimiplatform.endurain.activities.v1`)**: Passively exposes `activities.list_recent` (`effect: 'read'`) when connected to Nimi Runtime.
 
-  <img src="screenshot_01.png" alt="Endurain Screenshot">
-</div>
+## Development
 
-## 🚀 Try the Demo
-
-Experience Endurain without installation:
-
-**Demo URL:** [https://demo.endurain.com](https://demo.endurain.com)
-
-- **Username:** `admin`
-- **Password:** `admin`
-- **Reset Schedule:** Daily at midnight (Europe/Lisbon timezone)
-
-> ⚠️ **Note:** The demo environment resets every day. Do not store important data.
-
-## Table of Contents
-
-- [Endurain documentation](https://docs.endurain.com)
-- [What is Endurain?](#what-is-endurain)
-- [Endurain screenshots](https://docs.endurain.com/gallery/)
-- [Sponsors](#sponsors)
-- [Contributing](#contributing)
-- [Help Translate](#help-translate)
-- [License](#license)
-
-## What is Endurain?
-
-Endurain is a self-hosted fitness tracking service designed to give users full control over their data and hosting environment. It's similar to Strava but focused on privacy and customization. Built with:
-
-- **Frontend:** Vue.js 3 with TypeScript, Tailwind CSS and shadcn-vue components, with Pinia and TanStack Query for state management
-- **Backend:** Python FastAPI, Alembic, SQLAlchemy, stravalib and python-garminconnect for Strava and Garmin Connect integration, fitdecode for .fit file import, and Endurain's own streaming decoders (on defusedxml) for .gpx and .tcx
-- **Database:** PostgreSQL for efficient data management
-- **Integrations:** Supports Strava and Garmin Connect. Manual upload of activities using .gpx, .tcx and .fit files are also supported
-
-To deploy Endurain, a Docker image is available, and a comprehensive example can be found in the "docker-compose.yml.example" file provided. Configuration is facilitated through environment variables, ensuring flexibility and ease of customization.
-
-For more information please see the Endurain's [documentation](https://docs.endurain.com).
-
-## Sponsors
-
-A huge thank you to the project sponsors! Your support helps keep this project going.
-
-Support Endurain's development on:
-
-- [Buy Me a Coffee](https://buymeacoffee.com/endurain)
-- [liberapay](https://liberapay.com/endurain/)
-- [Patreon](https://patreon.com/u84745218)
-- [GitHub Sponsors using archived repo](https://github.com/endurain-project/endurain)
-
-## Contributing
-
-Contributions are welcomed! Please open an issue to discuss any changes or improvements before submitting a PR. Check out the [Contributing Guidelines](CONTRIBUTING.md) for more details.
-
-## Help Translate
-
-Endurain has multi-language support, and you can help translate it into more languages via [Codeberg Translate](https://translate.codeberg.org/projects/endurain/). 
-
-## License
-
-This project is licensed under the AGPL-3.0 License - see the [LICENSE](LICENSE) file for details.
-
-## Trademark Notice
-
-Endurain® is a trademark of João Vitória Silva.  
-
-You are welcome to self-host Endurain and use the name and logo, including for personal, educational, research, or community (non-commercial) use.  
-Commercial use of the Endurain name or logos (such as offering paid hosting, products, or services) is **not permitted without prior written permission**.
-
-See [`TRADEMARK.md`](./TRADEMARK.md) for full details.
-
-<div align="center">
-  <sub>Built with ❤️ from Portugal | Part of the <a href="https://github.com/endurain-project">Endurain</a> ecosystem</sub>
-</div>
+```bash
+pnpm install
+pnpm run sync
+pnpm run test
+pnpm run build
+pnpm run build:web
+pnpm run check
+pnpm run pack
+```

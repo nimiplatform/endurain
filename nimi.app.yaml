@@ -1,0 +1,79 @@
+schema_version: 2
+manifest_role: submitted-input
+profile: standalone
+app_id: io.github.nimiplatform.endurain
+public_slug: endurain
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: Endurain
+    summary: Local-first endurance running, cycling, and swimming activity tracker with GPX/TCX import, elevation profiles, HR zones, personal records, gear wear mileage alerts, and an on-demand AI Endurance Coach.
+  zh:
+    display_name: Endurain 耐力运动记录
+    summary: 本地优先的跑步、骑行与游泳耐力运动追踪器，支持 GPX/TCX 导入、海拔曲线、心率区间、个人纪录、装备里程损耗预警及按需 AI 耐力教练。
+surface_tone: auto
+access_mode: guest-preview
+routing_mode: spa
+app_access:
+  - runtime.consume
+  - integration.provide
+ai_slots:
+  - slot_id: coach
+    capability_contract: text.generate
+    label: AI Endurance Coach
+    description: Analyzes mileage ramp rate (10% rule), pace trends, and HR zones for weekly insights and plans, or parses quick post-workout logs into structured activities.
+    required: true
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4458
+  web:
+    command: pnpm run dev:web
+    local_port: 4458
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: in-app-only
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: not-applicable
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories:
+      - health
+  high_impact_decision_uses: []
+metadata:
+  icon: assets/icon.png
+  author: João Vitória Silva and Endurain contributors; Nimi adaptation contributors
+  homepage_url: https://github.com/nimiplatform/endurain
+  support_url: https://github.com/nimiplatform/endurain/issues

@@ -1,127 +1,21 @@
-# Endurain
+# AGENTS.md
 
-Self-hosted fitness tracking application.
-Backend: Python 3.15, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL, and the `jasil` platform package.
-Frontend: Vue 3, TypeScript, Vite, Tailwind CSS v4, shadcn-vue, TanStack Query, Pinia.
-Deployment: Docker multi-stage image (amd64, arm64).
+<!-- nimicoding:managed:agents:start -->
+# Nimi Coding Managed Block
 
-## Where the detail lives
+- Canonical product authority lives under `.nimi/spec/**` (`*.authority.yaml` or `*.authority.md` only). Keep derived and local verification output under `.nimi/local/**`; it is never product authority.
+- Invoke the pinned project-local CLI as `pnpm exec nimicoding` from the repository root (never a global `nimicoding` binary in `PATH`). Routine implementation against settled contracts needs no authority call; query on demand when editing `.nimi/spec/**` or resolving an authority, ownership, static-dependency, or explicit-link question.
+- Before editing authority, running authority or code queries, or adding `@nimi-authority` markers, read `.nimi/methodology/authority-authoring.yaml` on demand for full commands, budgets, boundaries, and examples.
+- After editing `.nimi/spec/**`, run `pnpm exec nimicoding authority fmt` on each changed file, then `pnpm exec nimicoding authority check .nimi/spec` on the complete canonical root. Refused, missing, or incomplete results supply no usable context; pause only decisions that depend on them.
+<!-- nimicoding:managed:agents:end -->
 
-| Working on | Read |
-| --- | --- |
-| Backend code or tests | `.agents/skills/endurain-backend/SKILL.md` |
-| Frontend code or tests | `.agents/skills/endurain-frontend/SKILL.md` |
-| Fixing a bug, failing test or CI failure | `.agents/skills/debugging/SKILL.md` |
-| Commit messages and PRs | `.agents/skills/conventional-commits/SKILL.md` |
-| Writing or editing a skill | `.agents/skills/skill-authoring/SKILL.md` |
-| Module rules and file roles | `docs/developer-guide/module-structure.md` |
-| Identity and auth boundary | `docs/developer-guide/auth-boundary.md` |
-| Events, subscribers and reconciliation nets | `docs/developer-guide/events-and-subscribers.md` |
-| HTTP API shape (URLs, status codes, headers, bodies, client docs) | `docs/developer-guide/http-api.md` |
-| Versioned writes (`ETag`, `If-Match`) | `docs/developer-guide/optimistic-concurrency.md` |
-| Audit trail (what to record and how) | `docs/developer-guide/audit-trail.md` |
-| Activity ingestion pipeline | `docs/developer-guide/activity-ingestion.md` |
-| Visual design | `docs/developer-guide/brand-and-ux-guidelines.md` |
-| Scaling, jobs, storage settings | `docs/getting-started/scaling-and-background-jobs.md` |
+<!-- nimi-app:managed:start -->
+## Nimi App development
 
-Skills are plain Markdown; read the relevant `SKILL.md` and the reference files it points to when your tool does not load skills itself.
-
-## Layout
-
-```text
-backend/        FastAPI app (app/), tests (tests/), pyproject.toml, .importlinter
-frontend/       Vue app (src/), package.json
-docs/           Documentation site (mkdocs)
-docker/         Dockerfile and start.sh
-.agents/skills/ Agent skills (symlinked into .claude/skills)
-```
-
-## Commands
-
-Backend (from `backend/`, Python 3.15, `uv`):
-
-```bash
-uv sync
-PYTHONPATH=app uv run lint-imports
-uv run pytest tests/<area> -q
-uv run ruff format --check . && uv run ruff check .
-uv run mypy && uv run ty check
-```
-
-Frontend (from `frontend/`, Node 26):
-
-```bash
-npm install
-npm run dev
-npm run check        # type-check + lint + format + tests (CI gate)
-npm run gen:api      # after backend API changes
-```
-
-## Rules for every change
-
-- Do only what was asked; no extra docs, summaries, READMEs or "helpful" files.
-- Prefer existing patterns, utilities and files over new ones.
-- KISS: pick the simplest design that solves the underlying problem; no indirection, abstraction layer or option without a current need. Simple means few moving parts, not a small diff or a patch over the symptom.
-- YAGNI: build only what the task needs now; no speculative parameters, flags, hooks, config or extension points. What you do build must be complete and proper, not a stub or shortcut.
-- DRY: reuse an existing helper, schema, composable or primitive before writing another; extract shared code at the second repetition, and only when the copies change for the same reason.
-- Do not change Dockerfiles, CI workflows, port numbers, environment variables or framework versions unless asked.
-- Never run `git commit` (or any commit-creating command) unless the user explicitly asks; staging for inspection is fine.
-- Commit messages and PR titles follow Conventional Commits (enforced in CI); see the `conventional-commits` skill.
-- Local-only notes go in `devdocs/`, helper scripts in `devscripts/` (both gitignored).
-- All `UploadFile` handling goes through `backend/app/core/file_uploads.py`; never build filesystem paths from user filenames.
-- No hardcoded secrets; read configuration from environment variables.
-- Ask for clarification when scope is unclear instead of assuming extra deliverables.
-- A change touching more than one module or both stacks starts with a short task list in chat for approval; keep plans in chat or `devdocs/`, never in tracked files.
-- Bug fixes and new behavior start with a failing test.
-- An API change is done only when `npm run gen:api` was run and `npm run check` passes, so both stacks agree.
-- Done means the checks that apply to what changed ran and their output was read; say which ran and which did not (stack checks do not apply to docs, `AGENTS.md` or skill-only changes).
-- Before reporting a larger change done, compare the diff to the request and remove anything not asked for.
-
-## Fixing problems
-
-- Fix the root cause, not the symptom. Before changing code, state the cause you found and the evidence for it.
-- Do not add workarounds: no special-case branches, swallowed exceptions, retries or sleeps to hide a failure, `type: ignore` / `# noqa`, test skips or loosened assertions, or defensive checks that mask bad state upstream.
-- If the proper fix is larger than the request (touches other modules, changes a boundary, needs a refactor), stop and ask before editing. Present the options:
-  1. Proper fix: what it changes and why it is the right one.
-  2. Minimal fix: what it leaves broken or the debt it creates.
-
-  Recommend one. Never apply the minimal option without the user's choice.
-- If unsure whether a fix is a workaround, treat it as one and ask.
-
-## Building features
-
-- Build the feature the way the architecture intends: correct module, layering and boundaries per the developer guide, even when a shortcut would be quicker.
-- Do not take shortcuts: no placeholder or stubbed logic, hardcoded values, TODOs standing in for required behavior, copy-pasted code instead of reuse, logic in the wrong layer, or skipped tests, validation, error handling, migrations, i18n or generated API types.
-- Before writing code, state the approach and the files it touches. If more than one reasonable design exists, or the proper design is larger than the request implies, stop and ask. Present the options:
-  1. Proper design: what it involves and why it fits the architecture.
-  2. Simpler design: what it cuts or defers, and the debt it creates.
-
-  Recommend one. Never apply the simpler option without the user's choice.
-- Scope still applies: complete means done properly, not bigger. Do not add features, options or files that were not requested.
-
-## Backend invariants
-
-- Module boundaries, layering, transactions and identity follow `docs/developer-guide/module-structure.md` and `docs/developer-guide/auth-boundary.md`; they are not restated here.
-- `crud` raises `core.exceptions`, not `HTTPException`; `service` owns transactions and publishes events.
-- Storage, events, jobs and geocoding come from `jasil` ports; resolve a provider at the entry point and pass it down.
-- Comments state what the code does now, not what it used to do.
-- Enforced by `backend/.importlinter` and `backend/tests/architecture/`.
-- A client-editable resource is versioned: reads carry an `ETag`, `PUT`/`PATCH` require `If-Match` (`core_dependencies.IfMatch`), a stale write is 412, and an HTTP route never accepts `*` (`docs/developer-guide/optimistic-concurrency.md`).
-- Nothing blocks an API request: provider calls, large uploads, exports and bulk deletes run as a job or bounded pool and answer 202, and no database session stays open across a network call.
-- A data migration longer than seconds is a background `migrations.walk.Walk` with the API open; it closes the API (`migrations/upgrade_service.py` `WALKS_CLOSING_THE_API`) only when its half-done state would mislead a user (`docs/developer-guide/module-structure.md#data-migrations`).
-- A route that names another user (`{user_id}`) requires an admin scope or checks ownership against `CurrentUserId`; `users:read` and `profile` belong to every user.
-- State shared across requests or replicas (rate limits, OAuth state, tickets, claims) goes through the platform `StateProvider`, never a module-level dict, lock or cache; review against `.agents/skills/endurain-backend/references/scaling-review.md`.
-- A security-relevant change or refusal (auth, credentials, admin actions, integrations, data leaving or entering, who can see data) writes an audit row as `docs/developer-guide/audit-trail.md` says; `details` never hold a value or a secret.
-- A provider rate-limit response becomes `TooManyRequestsError` with `retry_at`, so ingestion defers the work instead of burning retries.
-- A route follows `docs/developer-guide/http-api.md`; `backend/tests/architecture/test_api_contract.py` enforces it, and its registers of existing violations only shrink.
-- A request schema never accepts a field the server owns: `id`, `user_id`, `version`, `created_at`, `updated_at`, `source` or a provider id.
-- An API change updates `docs/integrate/` in the same change; a privacy or security default stated in `docs/features/` is pinned by a test.
-- Python 3.15 syntax, 120-character lines, Google-style PEP 257 docstrings (`Args`, `Returns`, `Raises` where applicable; ruff `D` enforces them). An endpoint docstring is the public API description and has no sections.
-
-## Frontend invariants
-
-- Code lives in `src/features/<feature>/`; server state through TanStack Query, client state in Pinia, HTTP through `src/services/http.ts`.
-- Types come from the generated API client (`src/types/api.generated.ts`, never hand-edited).
-- Semantic Tailwind tokens and shadcn-vue primitives; no hardcoded hex values; every string through vue-i18n.
-- Never use `v-html` on user data.
-- A write to a versioned resource sends the `ETag` it read as `If-Match` (`src/services/ifMatch.ts`), never `*`; handle 412 by refetching.
+- For Nimi feasibility, integration, upgrades, Home introductions, verification or release, use the [App lifecycle guide](.agents/skills/nimi-app-lifecycle/SKILL.md) and the relevant scenario. Follow this App's own guides for business tasks.
+- Keep the user's scope and decisions. Audits and plans deliver evidence and recommendations. Implement only when authorized. Recheck earlier assumptions if inputs change.
+- `nimi.app.yaml` v2 declares intent. `package.json` supplies the version. Preserve the App's Host, product logic, accounts, registry ranges and licenses. Use the public SDK and App Shell for Nimi access.
+- **Keep integration non-intrusive and ownership clear**: Nimi Center (`<nimi-shell>`) owns sign-in, PC connection status, transient reconnect notices and model selection. Mount `<nimi-shell>` as an empty sibling (never wrap the App root) and gate Nimi actions on demand with `requireNimiRuntime()`. Do not add persistent Nimi status bars, connection badges or optional-slot nags to App headers, sidebars or onboarding. Unauthenticated usage, draft lifecycle and local/managed storage strategy belong strictly to the App, not Nimi.
+- Keep the English Home introduction in `NIMI_APP.md` and translations in `NIMI_APP.<lang>.md` for other languages. Keep App-specific instructions outside this managed block and the lifecycle skill directory.
+- Verify the actual user outcome. Report command checks separately and mark relevant unrun paths `NOT-VERIFIED` with their impact.
+<!-- nimi-app:managed:end -->
