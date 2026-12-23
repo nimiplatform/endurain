@@ -1,44 +1,26 @@
-# Endurain — Private Endurance Activity & Gear Tracker
+# Endurain — Native Self-Hosted Fitness Companion
 
-Endurain is a local-first endurance activity tracker and gear mileage manager for runners, cyclists, swimmers, and hikers. Log workouts manually or import GPX and TCX route files, inspect pace, elevation profiles, and heart-rate zones, track weekly and monthly training load and personal records, and monitor shoe and bike wear against retirement thresholds — all stored privately on your device.
+Connect directly to your own self-hosted **Endurain** FastAPI server (`/api/v1/*`) to browse real endurance activities, heart-rate and elevation metrics, gear wear, and daily health metrics, upload real `.fit` / `.gpx` / `.tcx` workout files, export original or GPX/TCX recordings, and consult the strictly **on-device (`local_only`) AI Training Coach**.
 
-## First Steps
+## What you can do today
 
-1. **Explore your Activities feed immediately** — Endurain opens offline with 12 realistic starter endurance workouts (running, trail running, road and gravel cycling, swimming, hiking, and walking) plus 3 tracked gear items including a running shoe nearing retirement. No sign-in is required to log, import, filter, or analyze workouts.
-2. **Add a workout or import GPX / TCX** — Click **Add Activity** to log distance, duration, elevation gain, heart rate, and linked gear with automatic pace or speed calculation (`min/km`, `min/mi`, `km/h`, `mph`, or `min/100m`), or click **Import GPX / TCX** to parse GPS trackpoints, elevation profiles, and heart-rate zones directly from a `.gpx` or `.tcx` file.
-3. **Review Weekly & Monthly Analytics** — Open **Analytics** to inspect 8-week and 6-month distance charts, sport volume breakdown, automatic personal records (**5K**, **10K**, **Half Marathon**, **Longest Ride**, **Biggest Climb**), and your weekly mileage ramp rate against the 10% injury-prevention guideline.
-4. **Track Gear & Shoe Wear** — Open **Gear** to see accumulated mileage from linked activities, color-coded wear bars (**Good**, **Retire Soon**, **Replace Now**), and one-click Active / Retired status toggles for running shoes, bikes, and drivetrain or tire components.
+- **Authenticated Self-Hosted Endurain Connection**: Connect via your Endurain **API Key (`X-API-Key`)** or sign in via `/api/v1/auth/login` to obtain a **Bearer JWT** held solely in Electron `safeStorage` (your raw password is never saved). Connectivity is verified against `GET /api/v1/profile`.
+- **Browse Real Activities, Gear & Health Metrics**: Fetch live workouts (`/api/v1/activities`), equipment mileage (`/api/v1/gears`), and daily health indicators (`/api/v1/health/stats/daily`, weight, sleep, steps) directly from your Endurain server.
+- **Upload & Export `.fit`, `.gpx`, and `.tcx` Workouts**: Upload real workout files directly to `/api/v1/activities/upload` (`multipart/form-data`) and export GPX/TCX (`/api/v1/activities/:id/export`) or original recordings (`/api/v1/activities/:id/file`).
+- **Strictly On-Device (`local_only`) AI Training Coach**: Invoke Nimi's `coach` text slot (`allowed_routes: [local]`) on demand to analyze weekly mileage trends, heart-rate load, gear rotation, and recovery without ever uploading sensitive health data to cloud AI models.
 
-## Optional AI Endurance Coach (Nimi Runtime)
+## Companion scope vs. full upstream server
 
-Open **AI Coach** from the top navigation whenever you want on-demand endurance coaching powered by your connected Nimi Runtime (`coach` slot):
+- This app is a **lightweight native API companion**, not a bundled PostgreSQL/FastAPI Endurain server. Automated Strava/Garmin background sync jobs, user administration, social feeds, and server settings remain hosted on your Endurain server.
+- Zero synthetic starter workouts or mock gear items are generated on startup.
 
-- **Training Insights & 10% Rule Check** — Evaluates your recent mileage ramp rate, pace trends, and HR zone distribution to flag overtraining or injury risk and offer actionable recovery cues.
-- **Next-Week Plan Generator** — Builds a structured 7-day endurance schedule tailored to your target event (5K, 10K, Half Marathon, Base Building, Multisport, or Deload) and weekly frequency.
-- **Quick Post-Workout Log Parser** — Paste or dictate a plain-text workout note (for example, *"Easy 8.5 km trail run in 48 min, 220 m climb, avg HR 148 in my Saucony shoes"*) and save the parsed structured activity to your feed with one click.
+## Sensitive health data, credentials, and privacy
 
-If Nimi is not connected or the `coach` slot is not configured yet, running an AI action opens Nimi Center to guide setup without clearing or modifying your local workout history.
+- **Health Data Isolation**: Activities, heart rate, weight, sleep, and step metrics are **never** written to unencrypted browser `localStorage`. All loaded health data resides in volatile memory and is cleared immediately on disconnect, Nimi sign-out, access revocation (`snapshot.revoked`), or account switch (`view.viewKey` change).
+- **Local-Only AI Guarantee**: The `coach` AI slot enforces `local_only: true` and `allowed_routes: [local]` so sensitive health records stay strictly on your local Nimi device. AI training insights are informational only and are not medical advice.
+- **Credential Custody**: Your Endurain API key or Bearer JWT is encrypted via Electron `safeStorage` (`endurain-companion/connection.json`, atomic `0600` writes) and injected solely by the origin-allowlisted main-process proxy.
 
-## Cross-App Activity Integration
+## Limits and help
 
-When connected to Nimi Runtime, Endurain passively registers the local partner service `io.github.nimiplatform.endurain.activities.v1` (**Endurain · Endurance Activities**) so permitted Nimi Apps (such as nutrition trackers or daily planners) can read recent endurance workouts — including sport, distance, duration, calories, and average heart rate — via `activities.list_recent`.
-
-Access is controlled in Nimi Home, and Endurain unregisters automatically whenever your Nimi session disconnects or is revoked.
-
-## Data & Privacy
-
-- All activities, elevation profiles, gear items, weekly goals, and unit preferences are stored locally in your browser's `localStorage` on this device.
-- Export or restore a complete JSON backup at any time from **Analytics → Backup & Restore**.
-- Only the training metrics, goals, or quick-log notes you explicitly submit inside **AI Coach** are sent to your configured Nimi Runtime model.
-
-## Limitations
-
-- This local-first Nimi adaptation runs entirely client-side without requiring a Python FastAPI server, PostgreSQL database, or cloud account.
-- Binary `.fit` decoding, social follower feeds, and third-party Strava or Garmin Connect cloud sync from upstream Endurain are not included in this offline edition.
-- AI coaching feedback and 10% rule indicators are informational training guidance and do not constitute medical advice.
-
-## Help & Upstream Project
-
-- Endurain Nimi adaptation & issue tracker: https://github.com/nimiplatform/endurain/issues
-- Upstream Endurain project (AGPL-3.0, unofficial community fork — not officially endorsed by the Endurain project): https://github.com/endurain-project/endurain
-- Upstream Endurain documentation: https://docs.endurain.com
+- Administrative routes (`/api/v1/server-settings/*`, `/api/v1/users/*`, `/api/v1/profile/api-keys*`) are blocked by the companion proxy.
+- Adapted under the GNU Affero General Public License v3.0 (AGPL-3.0-only) from [Endurain](https://github.com/joaovitoriasilva/endurain). Report Nimi companion issues at [nimiplatform/endurain](https://github.com/nimiplatform/endurain/issues).

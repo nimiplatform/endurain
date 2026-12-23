@@ -1,291 +1,128 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivitiesView } from './components/ActivitiesView';
-import { ActivityDetailModal } from './components/ActivityDetailModal';
-import { ActivityFormModal } from './components/ActivityFormModal';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiCoachDrawer } from './components/AiCoachDrawer';
-import { AnalyticsView } from './components/AnalyticsView';
-import { GearView } from './components/GearView';
-import { GpxImportModal } from './components/GpxImportModal';
-import { TopNav, type ActiveTab } from './components/TopNav';
-import { computeGearUsage } from './endurain/metrics';
-import { createStarterState } from './endurain/starterData';
-import { loadEndurainState, saveEndurainState } from './endurain/storage';
+import { ConnectEndurainView } from './components/ConnectEndurainView';
+import { EndurainDashboard } from './components/EndurainDashboard';
+import { fetchEndurainLiveSnapshot } from './endurain/api';
 import type {
-  ActivityRecord,
-  DistanceUnit,
-  EndurainState,
-  GearItem,
+  EndurainConnectionInfo,
+  EndurainLiveSnapshot,
+  EndurainReconnectHint,
 } from './endurain/types';
-import { attachEndurainActivitiesProvider } from './nimi/activities-provider';
-import { startPassiveNimiLifecycleObserver } from './nimi/runtime';
-
-function resolveIsDark(theme: EndurainState['theme']): boolean {
-  if (theme === 'dark') return true;
-  if (theme === 'light') return false;
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  }
-  return false;
-}
+import { createPassiveNimiLifecycleController, getAccountEpoch } from './nimi/runtime';
 
 export function App() {
-  const [state, setState] = useState<EndurainState>(() => loadEndurainState());
-  const [activeTab, setActiveTab] = useState<ActiveTab>('activities');
+  const [connection, setConnection] = useState<EndurainConnectionInfo | null>(null);
+  const [reconnectHint, setReconnectHint] = useState<EndurainReconnectHint | null>(null);
+  const [snapshot, setSnapshot] = useState<EndurainLiveSnapshot | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [coachOpen, setCoachOpen] = useState(false);
-  const [gpxModalOpen, setGpxModalOpen] = useState(false);
-  const [editingActivity, setEditingActivity] = useState<ActivityRecord | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
-  const [detailActivityId, setDetailActivityId] = useState<string | null>(null);
-  const [resolvedDark, setResolvedDark] = useState<boolean>(() => resolveIsDark(state.theme));
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
-  useEffect(() => {
-    saveEndurainState(state);
-  }, [state]);
-
-  // Apply light/dark theme to <html>
-  useEffect(() => {
-    const update = () => {
-      const dark = resolveIsDark(state.theme);
-      setResolvedDark(dark);
-      document.documentElement.classList.toggle('dark', dark);
-    };
-    update();
-    if (state.theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
-      return undefined;
+  const loadSnapshot = useCallback(async (conn: EndurainConnectionInfo) => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    const startEpoch = getAccountEpoch();
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await fetchEndurainLiveSnapshot(conn.proxyBaseUrl, { signal: controller.signal });
+      if (controller.signal.aborted || startEpoch !== getAccountEpoch()) return;
+      setSnapshot(next);
+    } catch (err) {
+      if (controller.signal.aborted || startEpoch !== getAccountEpoch()) return;
+      setError(err instanceof Error ? err.message : 'Failed to load Endurain data.');
+    } finally {
+      if (!controller.signal.aborted && startEpoch === getAccountEpoch()) {
+        setLoading(false);
+      }
     }
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    mq.addEventListener?.('change', update);
-    return () => mq.removeEventListener?.('change', update);
-  }, [state.theme]);
+  }, []);
 
-  // Passive Nimi lifecycle observer & cross-app activities.v1 provider (zero intrusive UI)
   useEffect(() => {
-    const stopLifecycle = startPassiveNimiLifecycleObserver();
-    const stopProvider = attachEndurainActivitiesProvider({
-      readState: () => stateRef.current,
+    const lifecycle = createPassiveNimiLifecycleController({
+      onAbortInFlightWork: () => {
+        fetchAbortRef.current?.abort();
+      },
+      onAccountSessionCleared: () => {
+        fetchAbortRef.current?.abort();
+        // Immediately wipe sensitive health & activity records from volatile memory
+        setSnapshot(null);
+        setConnection(null);
+        setCoachOpen(false);
+        void window.endurainNimiHost?.disconnect().catch(() => undefined);
+      },
     });
     return () => {
-      stopProvider();
-      stopLifecycle();
+      lifecycle.dispose();
+      fetchAbortRef.current?.abort();
     };
   }, []);
 
-  // Keyboard Escape closes open dialogs
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (formOpen) setFormOpen(false);
-      else if (gpxModalOpen) setGpxModalOpen(false);
-      else if (detailActivityId) setDetailActivityId(null);
-      else if (coachOpen) setCoachOpen(false);
+    let active = true;
+    void (async () => {
+      try {
+        const host = window.endurainNimiHost;
+        if (!host) return;
+        const [conn, hint] = await Promise.all([host.getConnection(), host.getReconnectHint()]);
+        if (!active) return;
+        setReconnectHint(hint);
+        if (conn) {
+          setConnection(conn);
+          await loadSnapshot(conn);
+        }
+      } finally {
+        if (active) setBootstrapping(false);
+      }
+    })();
+    return () => {
+      active = false;
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [formOpen, gpxModalOpen, detailActivityId, coachOpen]);
+  }, [loadSnapshot]);
 
-  const gearAlertCount = useMemo(
-    () =>
-      state.gear
-        .filter((g) => !g.retired)
-        .map((g) => computeGearUsage(g, state.activities))
-        .filter((u) => u.status === 'retire-soon' || u.status === 'replace-now').length,
-    [state.gear, state.activities],
-  );
-
-  const detailActivity = useMemo(
-    () => (detailActivityId ? state.activities.find((a) => a.id === detailActivityId) ?? null : null),
-    [detailActivityId, state.activities],
-  );
-
-  const handleUnitChange = (unit: DistanceUnit) => {
-    setState((prev) => ({ ...prev, unit }));
+  const handleConnected = (conn: EndurainConnectionInfo) => {
+    setReconnectHint(null);
+    setConnection(conn);
+    void loadSnapshot(conn);
   };
 
-  const handleToggleTheme = () => {
-    setState((prev) => ({
-      ...prev,
-      theme: resolveIsDark(prev.theme) ? 'light' : 'dark',
-    }));
+  const handleDisconnect = async () => {
+    fetchAbortRef.current?.abort();
+    setSnapshot(null);
+    setConnection(null);
+    setCoachOpen(false);
+    await window.endurainNimiHost?.disconnect();
   };
 
-  const handleSaveActivity = (record: ActivityRecord) => {
-    setState((prev) => {
-      const exists = prev.activities.some((a) => a.id === record.id);
-      const nextActivities = exists
-        ? prev.activities.map((a) => (a.id === record.id ? record : a))
-        : [record, ...prev.activities];
-      return { ...prev, activities: nextActivities };
-    });
-    setFormOpen(false);
-    setEditingActivity(null);
-  };
-
-  const handleDeleteActivity = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      activities: prev.activities.filter((a) => a.id !== id),
-    }));
-    if (detailActivityId === id) {
-      setDetailActivityId(null);
-    }
-  };
-
-  const handleSaveGear = (item: GearItem) => {
-    setState((prev) => {
-      const exists = prev.gear.some((g) => g.id === item.id);
-      const nextGear = exists
-        ? prev.gear.map((g) => (g.id === item.id ? item : g))
-        : [item, ...prev.gear];
-      return { ...prev, gear: nextGear };
-    });
-  };
-
-  const handleToggleRetireGear = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      gear: prev.gear.map((g) => (g.id === id ? { ...g, retired: !g.retired } : g)),
-    }));
-  };
-
-  const handleDeleteGear = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      gear: prev.gear.filter((g) => g.id !== id),
-      activities: prev.activities.map((a) => {
-        if (a.gearId !== id) return a;
-        const { gearId: _removed, ...rest } = a;
-        return rest;
-      }),
-    }));
-  };
-
-  const handleUpdateWeeklyGoal = (goalKm: number) => {
-    setState((prev) => ({
-      ...prev,
-      profile: { ...prev.profile, weeklyGoalKm: goalKm },
-    }));
-  };
+  if (bootstrapping) {
+    return (
+      <div className="min-h-full flex items-center justify-center text-sm text-[var(--text-secondary)]">
+        Initializing Endurain Companion...
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
-      <TopNav
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        unit={state.unit}
-        onUnitChange={handleUnitChange}
-        theme={state.theme}
-        resolvedDark={resolvedDark}
-        onToggleTheme={handleToggleTheme}
-        onOpenCoach={() => setCoachOpen(true)}
-        gearAlertCount={gearAlertCount}
-      />
-
-      {activeTab === 'activities' ? (
-        <ActivitiesView
-          activities={state.activities}
-          gear={state.gear}
-          profile={state.profile}
-          unit={state.unit}
-          resolvedDark={resolvedDark}
-          onAddActivity={() => {
-            setEditingActivity(null);
-            setFormOpen(true);
-          }}
-          onEditActivity={(act) => {
-            setEditingActivity(act);
-            setFormOpen(true);
-          }}
-          onDeleteActivity={handleDeleteActivity}
-          onViewDetail={(act) => setDetailActivityId(act.id)}
-          onOpenGpxImport={() => setGpxModalOpen(true)}
-          onJumpToGear={() => setActiveTab('gear')}
-          onJumpToAnalytics={() => setActiveTab('analytics')}
-          onUpdateWeeklyGoal={handleUpdateWeeklyGoal}
-        />
-      ) : null}
-
-      {activeTab === 'analytics' ? (
-        <AnalyticsView
-          state={state}
-          unit={state.unit}
-          onSelectActivity={(act) => setDetailActivityId(act.id)}
-          onRestoreState={(next) => setState(next)}
-          onResetStarter={() => setState(createStarterState())}
+    <>
+      {!connection ? (
+        <ConnectEndurainView reconnectHint={reconnectHint} onConnected={handleConnected} />
+      ) : (
+        <EndurainDashboard
+          connection={connection}
+          snapshot={snapshot}
+          loading={loading}
+          error={error}
+          onRefresh={() => loadSnapshot(connection)}
+          onDisconnect={handleDisconnect}
           onOpenCoach={() => setCoachOpen(true)}
         />
-      ) : null}
+      )}
 
-      {activeTab === 'gear' ? (
-        <GearView
-          gear={state.gear}
-          activities={state.activities}
-          unit={state.unit}
-          onSaveGear={handleSaveGear}
-          onToggleRetire={handleToggleRetireGear}
-          onDeleteGear={handleDeleteGear}
-        />
-      ) : null}
-
-      {formOpen ? (
-        <ActivityFormModal
-          initialActivity={editingActivity}
-          gear={state.gear}
-          unit={state.unit}
-          athleteMaxHr={state.profile.maxHr}
-          onSave={handleSaveActivity}
-          onClose={() => {
-            setFormOpen(false);
-            setEditingActivity(null);
-          }}
-        />
-      ) : null}
-
-      {gpxModalOpen ? (
-        <GpxImportModal
-          gear={state.gear}
-          unit={state.unit}
-          athleteMaxHr={state.profile.maxHr}
-          onImport={(record) => {
-            handleSaveActivity(record);
-            setGpxModalOpen(false);
-          }}
-          onClose={() => setGpxModalOpen(false)}
-        />
-      ) : null}
-
-      {detailActivity ? (
-        <ActivityDetailModal
-          activity={detailActivity}
-          allActivities={state.activities}
-          gear={state.gear}
-          unit={state.unit}
-          resolvedDark={resolvedDark}
-          onEdit={(act) => {
-            setDetailActivityId(null);
-            setEditingActivity(act);
-            setFormOpen(true);
-          }}
-          onDelete={handleDeleteActivity}
-          onClose={() => setDetailActivityId(null)}
-        />
-      ) : null}
-
-      <AiCoachDrawer
-        open={coachOpen}
-        activities={state.activities}
-        gear={state.gear}
-        unit={state.unit}
-        athleteMaxHr={state.profile.maxHr}
-        onSaveActivity={(record) => {
-          handleSaveActivity(record);
-          setActiveTab('activities');
-        }}
-        onClose={() => setCoachOpen(false)}
-      />
-    </div>
+      <AiCoachDrawer open={coachOpen} onClose={() => setCoachOpen(false)} snapshot={snapshot} />
+    </>
   );
 }
 

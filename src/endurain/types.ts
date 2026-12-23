@@ -1,74 +1,102 @@
-export type SportType =
-  | 'run'
-  | 'trail_run'
-  | 'road_ride'
-  | 'gravel_ride'
-  | 'swim'
-  | 'walk'
-  | 'hike';
+export type EndurainAuthMode = 'api-key' | 'bearer';
 
-export type DistanceUnit = 'km' | 'mi';
+export interface EndurainConnectionInfo {
+  readonly serverUrl: string;
+  readonly serverOrigin: string;
+  readonly authMode: EndurainAuthMode;
+  readonly label: string;
+  readonly hasCredential: true;
+  readonly updatedAt: string;
+  readonly sessionOnly: boolean;
+  readonly proxyBaseUrl: string;
+}
 
-export type ThemePreference = 'system' | 'light' | 'dark';
+export interface EndurainReconnectHint {
+  readonly serverUrl: string;
+  readonly label: string;
+  readonly authMode: EndurainAuthMode;
+  readonly reason: 'legacy-plaintext-purged' | 'encryption-unavailable' | 'session-only-reconnect';
+}
 
-export type GearCategory = 'shoes' | 'bike' | 'component';
+export interface EndurainUserProfile {
+  readonly id: string | number;
+  readonly username: string;
+  readonly name: string;
+  readonly email?: string;
+  readonly units?: string;
+}
 
-export type ActivitySource = 'manual' | 'gpx' | 'tcx' | 'ai-coach' | 'starter';
+export interface EndurainConnectionTestResult {
+  readonly ok: boolean;
+  readonly statusCode: number;
+  readonly serverUrl?: string;
+  readonly serverOrigin?: string;
+  readonly authMode?: EndurainAuthMode;
+  readonly profile?: EndurainUserProfile;
+  readonly error?: string;
+}
 
-/** Percentage share (0-100) across Heart Rate Zones Z1..Z5, summing to 100. */
-export type HrZones = readonly [number, number, number, number, number];
+export interface EndurainHostBridge {
+  readonly getConnection: () => Promise<EndurainConnectionInfo | null>;
+  readonly getReconnectHint: () => Promise<EndurainReconnectHint | null>;
+  readonly testConnection: (input: {
+    serverUrl: string;
+    authMode: EndurainAuthMode;
+    credential: string;
+  }) => Promise<EndurainConnectionTestResult>;
+  readonly loginAndSave: (input: {
+    serverUrl: string;
+    username: string;
+    password: string;
+    label?: string;
+  }) => Promise<{ readonly ok: boolean; readonly connection?: EndurainConnectionInfo; readonly error?: string }>;
+  readonly saveConnection: (input: {
+    serverUrl: string;
+    authMode: EndurainAuthMode;
+    credential: string;
+    label?: string;
+  }) => Promise<EndurainConnectionInfo>;
+  readonly disconnect: () => Promise<{ ok: boolean }>;
+}
 
-export interface ActivityRecord {
+export interface EndurainActivity {
   readonly id: string;
-  readonly title: string;
-  readonly sport: SportType;
-  /** ISO calendar date YYYY-MM-DD */
-  readonly date: string;
-  /** Local start time HH:mm */
+  readonly name: string;
+  readonly activityType: string;
   readonly startTime: string;
-  readonly location: string;
-  readonly distanceKm: number;
-  readonly durationSec: number;
-  readonly elevationGainM: number;
-  readonly avgHr: number;
-  readonly maxHr: number;
-  readonly calories: number;
-  readonly hrZones: HrZones;
-  /** Downsampled altitude points in meters for mini and detail SVG elevation profiles. */
-  readonly elevationProfile: readonly number[];
-  readonly gearId?: string;
-  readonly notes: string;
-  readonly source: ActivitySource;
-  readonly createdAt: string;
+  readonly distanceMeters: number;
+  readonly durationSeconds: number;
+  readonly elevationGainMeters: number | null;
+  readonly averageHr: number | null;
+  readonly maxHr: number | null;
+  readonly calories: number | null;
+  readonly notes?: string | null;
 }
 
-export interface GearItem {
+export interface EndurainGear {
   readonly id: string;
-  readonly name: string;
-  readonly brand: string;
-  readonly category: GearCategory;
-  /** Mileage already logged on this item prior to Endurain activities. */
-  readonly initialDistanceKm: number;
-  /** Target retirement threshold in kilometers. */
-  readonly maxDistanceKm: number;
-  readonly retired: boolean;
-  readonly purchaseDate: string;
-  readonly notes: string;
+  readonly nickname: string;
+  readonly brand?: string | null;
+  readonly model?: string | null;
+  readonly gearType: string;
+  readonly initialKm: number;
+  readonly totalKm: number;
+  readonly isActive: boolean;
 }
 
-export interface AthleteProfile {
-  readonly name: string;
-  readonly handle: string;
-  readonly maxHr: number;
-  readonly restingHr: number;
-  readonly weeklyGoalKm: number;
+export interface EndurainHealthDailyEntry {
+  readonly date: string;
+  readonly weightKg: number | null;
+  readonly sleepMinutes: number | null;
+  readonly steps: number | null;
+  readonly restingHr: number | null;
+  readonly waterMl: number | null;
 }
 
-export interface EndurainState {
-  readonly version: 1;
-  readonly unit: DistanceUnit;
-  readonly theme: ThemePreference;
-  readonly profile: AthleteProfile;
-  readonly activities: readonly ActivityRecord[];
-  readonly gear: readonly GearItem[];
+export interface EndurainLiveSnapshot {
+  readonly fetchedAt: string;
+  readonly profile: EndurainUserProfile;
+  readonly activities: readonly EndurainActivity[];
+  readonly gears: readonly EndurainGear[];
+  readonly healthDaily: readonly EndurainHealthDailyEntry[];
 }
