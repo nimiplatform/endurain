@@ -99,28 +99,70 @@ function parseActivity(raw: Record<string, unknown>): EndurainActivity {
   };
 }
 
+function metersToKm(meters: number): number {
+  return Math.round((meters / 1000) * 100) / 100;
+}
+
 function parseGear(raw: Record<string, unknown>): EndurainGear {
+  const initialMeters = toFinite(raw.initial_distance);
+  const totalMeters = toFinite(raw.total_distance);
+  const initialKm = initialMeters !== null ? metersToKm(initialMeters) : 0;
+  const totalKm = totalMeters !== null ? metersToKm(totalMeters) : initialKm;
+
   return {
     id: String(raw.id ?? ''),
-    nickname: typeof raw.nickname === 'string' ? raw.nickname : typeof raw.name === 'string' ? raw.name : 'Gear',
+    nickname: typeof raw.nickname === 'string' ? raw.nickname : 'Gear',
     brand: typeof raw.brand === 'string' ? raw.brand : null,
     model: typeof raw.model === 'string' ? raw.model : null,
-    gearType: typeof raw.gear_type === 'string' ? raw.gear_type : typeof raw.type === 'string' ? raw.type : 'shoes',
-    initialKm: toFinite(raw.initial_kms) ?? toFinite(raw.initial_km) ?? 0,
-    totalKm: toFinite(raw.total_kms) ?? toFinite(raw.total_km) ?? toFinite(raw.distance_km) ?? 0,
-    isActive: typeof raw.is_active === 'boolean' ? raw.is_active : true,
+    gearType: typeof raw.gear_type === 'string' ? raw.gear_type : 'shoes',
+    initialKm,
+    totalKm,
+    isActive: typeof raw.active === 'boolean' ? raw.active : true,
   };
 }
 
-function parseHealthDaily(raw: Record<string, unknown>): EndurainHealthDailyEntry {
-  return {
-    date: typeof raw.date === 'string' ? raw.date : typeof raw.day === 'string' ? raw.day : '',
-    weightKg: toFinite(raw.weight) ?? toFinite(raw.weight_kg),
-    sleepMinutes: toFinite(raw.sleep_minutes) ?? toFinite(raw.sleep_duration_minutes),
-    steps: toFinite(raw.steps),
-    restingHr: toFinite(raw.resting_hr),
-    waterMl: toFinite(raw.water_ml) ?? toFinite(raw.water),
-  };
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function parseHealthDashboard(payload: unknown): EndurainHealthDailyEntry[] {
+  const root = asRecord(payload);
+  if (!root) return [];
+
+  const sleep = asRecord(root.sleep);
+  const weight = asRecord(root.weight);
+  const stepsObj = asRecord(root.steps);
+  const water = asRecord(root.water);
+
+  const sleepSeconds = sleep ? toFinite(sleep.total_sleep_seconds) : null;
+  const sleepMinutes = sleepSeconds !== null ? Math.round(sleepSeconds / 60) : null;
+  const restingHr = sleep ? toFinite(sleep.resting_heart_rate) : null;
+  const weightKg = weight ? toFinite(weight.weight_kg) : null;
+  const steps = stepsObj ? toFinite(stepsObj.steps) : null;
+  const waterMl = water ? toFinite(water.amount_ml) : null;
+
+  if (
+    weightKg === null &&
+    sleepMinutes === null &&
+    steps === null &&
+    restingHr === null &&
+    waterMl === null
+  ) {
+    return [];
+  }
+
+  return [
+    {
+      date: new Date().toISOString().slice(0, 10),
+      weightKg,
+      sleepMinutes,
+      steps,
+      restingHr,
+      waterMl,
+    },
+  ];
 }
 
 export async function fetchEndurainLiveSnapshot(
@@ -152,8 +194,25 @@ export async function fetchEndurainLiveSnapshot(
     profile,
     activities: unwrapList(activitiesRaw).map(parseActivity),
     gears: unwrapList(gearsRaw).map(parseGear),
-    healthDaily: unwrapList(healthRaw).map(parseHealthDaily),
+    healthDaily: parseHealthDashboard(healthRaw),
   };
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error ? signal.reason : new Error('Aborted');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason instanceof Error ? signal.reason : new Error('Aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export async function uploadWorkoutFile(
@@ -197,8 +256,62 @@ export async function uploadWorkoutFile(
       res.status,
     );
   }
+
   const data = (await res.json()) as Record<string, unknown>;
-  return data.id ? parseActivity(data) : data;
+  const isAsyncJob = res.status === 202 || typeof data.kind === 'string';
+  if (!isAsyncJob) {
+    return typeof data.id === 'string' && typeof data.activity_type === 'string'
+      ? parseActivity(data)
+      : data;
+  }
+
+  const contentLocation = res.headers.get('content-location')?.trim() ?? '';
+  const jobId = typeof data.id === 'string' ? data.id.trim() : '';
+  const jobEndpoint =
+    contentLocation.startsWith('/api/v1/jobs/')
+      ? contentLocation
+      : jobId
+        ? `/api/v1/jobs/${encodeURIComponent(jobId)}`
+        : '';
+
+  let latestJob = data;
+  if (jobEndpoint) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const status = typeof latestJob.status === 'string' ? latestJob.status.toLowerCase() : '';
+      if (status === 'succeeded' || status === 'failed') break;
+      await sleepWithAbort(500, options.signal);
+      latestJob = await requestJson<Record<string, unknown>>(proxyBaseUrl, jobEndpoint, {
+        signal: options.signal,
+        fetchImpl,
+      });
+    }
+  }
+
+  const finalStatus = typeof latestJob.status === 'string' ? latestJob.status.toLowerCase() : '';
+  if (finalStatus === 'failed') {
+    const code = typeof latestJob.error_code === 'string' ? latestJob.error_code : 'unknown_error';
+    throw new EndurainApiError(`Endurain workout ingestion failed (${code}).`, 422);
+  }
+
+  const activityIds = Array.isArray(latestJob.activity_ids)
+    ? latestJob.activity_ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : [];
+  if (activityIds.length > 0) {
+    const created = await requestJson<Record<string, unknown>>(
+      proxyBaseUrl,
+      `/api/v1/activities/${encodeURIComponent(activityIds[0]!)}`,
+      { signal: options.signal, fetchImpl },
+    );
+    return parseActivity(created);
+  }
+
+  return latestJob;
+}
+
+function extractFilenameFromContentDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename="?([^";\r\n]+)"?/iu.exec(header);
+  return match?.[1]?.trim() || null;
 }
 
 export async function exportActivityFile(
@@ -225,6 +338,18 @@ export async function exportActivityFile(
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
   const contentType = res.headers.get('content-type') || 'application/octet-stream';
-  const ext = format === 'original' ? 'fit' : format;
-  return { bytes, filename: `endurain-activity-${activityId}.${ext}`, contentType };
+  const fromHeader = extractFilenameFromContentDisposition(res.headers.get('content-disposition'));
+  const ext =
+    format !== 'original'
+      ? format
+      : contentType.includes('gpx')
+        ? 'gpx'
+        : contentType.includes('tcx')
+          ? 'tcx'
+          : 'fit';
+  return {
+    bytes,
+    filename: fromHeader ?? `endurain-activity-${activityId}.${ext}`,
+    contentType,
+  };
 }

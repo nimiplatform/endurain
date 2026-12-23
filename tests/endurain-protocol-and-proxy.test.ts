@@ -63,6 +63,17 @@ describe('Endurain FastAPI v1 protocol, upload/export, safeStorage custody, and 
       expect(jwtLogin.accessToken).toBe(server.jwtToken);
     }
 
+    const mfaLogin = await loginEndurainWithPassword({
+      serverUrl: server.baseUrl,
+      username: 'mfa-runner',
+      password: 'secret-pass',
+    });
+    expect(mfaLogin.ok).toBe(false);
+    if (!mfaLogin.ok) {
+      expect(mfaLogin.statusCode).toBe(403);
+      expect(mfaLogin.error).toContain('MFA');
+    }
+
     const allowlist = new EndurainOriginAllowlist(null, [server.baseUrl]);
     const store = new EndurainConnectionStore(null, allowlist, createMockCipher(true));
     await store.save({
@@ -86,9 +97,17 @@ describe('Endurain FastAPI v1 protocol, upload/export, safeStorage custody, and 
 
     const snap = await fetchEndurainLiveSnapshot(proxyBase, { fetchImpl: proxyFetch });
     expect(snap.activities).toHaveLength(1);
-    expect(snap.gears).toHaveLength(1);
+    expect(snap.gears).toHaveLength(2);
+    expect(snap.gears[0]).toMatchObject({ nickname: 'Pegasus Daily', initialKm: 342.5, totalKm: 342.5, isActive: true });
+    expect(snap.gears[1]).toMatchObject({ nickname: 'Retired Trail', initialKm: 620, totalKm: 620, isActive: false });
     expect(snap.healthDaily).toHaveLength(1);
-    expect(snap.healthDaily[0]?.restingHr).toBe(49);
+    expect(snap.healthDaily[0]).toMatchObject({
+      weightKg: 69.4,
+      sleepMinutes: 455,
+      steps: 13840,
+      restingHr: 49,
+      waterMl: 2600,
+    });
 
     const gpxBytes = new TextEncoder().encode('<gpx version="1.1"><trk><name>Test</name></trk></gpx>');
     const uploaded = await uploadWorkoutFile(
@@ -96,12 +115,14 @@ describe('Endurain FastAPI v1 protocol, upload/export, safeStorage custody, and 
       { name: 'session.gpx', bytes: gpxBytes, mimeType: 'application/gpx+xml' },
       { fetchImpl: proxyFetch },
     );
-    expect(uploaded).toMatchObject({ name: 'Uploaded GPX Session' });
+    expect(uploaded).toMatchObject({ name: 'Uploaded GPX Session', distanceMeters: 5000 });
 
     const exportedGpx = await exportActivityFile(proxyBase, 'act-101', 'gpx', { fetchImpl: proxyFetch });
+    expect(exportedGpx.filename).toBe('activity_act-101.gpx');
     expect(new TextDecoder().decode(exportedGpx.bytes)).toContain('<gpx');
 
     const exportedOrig = await exportActivityFile(proxyBase, 'act-101', 'original', { fetchImpl: proxyFetch });
+    expect(exportedOrig.filename).toBe('activity_act-101.fit');
     expect(new TextDecoder().decode(exportedOrig.bytes)).toContain('.FIT-HEADER');
   });
 

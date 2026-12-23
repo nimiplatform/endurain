@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 export interface EndurainTestServerHandle {
@@ -50,22 +51,47 @@ export async function startEndurainTestServer(options: {
       brand: 'Nike',
       model: 'Pegasus 41',
       gear_type: 'shoes',
-      initial_kms: 0,
-      total_kms: 342.5,
-      is_active: true,
+      initial_distance: 342500,
+      active: true,
+    },
+    {
+      id: 'gear-2',
+      nickname: 'Retired Trail',
+      brand: 'Salomon',
+      model: 'Speedcross',
+      gear_type: 'shoes',
+      initial_distance: 620000,
+      active: false,
     },
   ];
 
-  const healthDaily = [
-    {
-      date: '2026-12-22',
-      weight: 69.4,
-      sleep_minutes: 455,
-      steps: 13840,
-      resting_hr: 49,
-      water_ml: 2600,
+  const healthDashboard = {
+    sleep: {
+      total_sleep_seconds: 27300,
+      resting_heart_rate: 49,
+      hrv_status: null,
+      avg_skin_temp_deviation: null,
     },
-  ];
+    weight: {
+      weight_kg: 69.4,
+      bmi: 22.1,
+    },
+    steps: {
+      steps: 13840,
+    },
+    fasting: null,
+    water: {
+      amount_ml: 2600,
+    },
+    poop: null,
+    targets: null,
+  };
+
+  const pkceSessions = new Map<string, string>();
+  const ingestionJobs = new Map<
+    string,
+    { pollCount: number; activityId: string; filename: string }
+  >();
 
   const sendJson = (res: ServerResponse, status: number, payload: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -83,10 +109,46 @@ export async function startEndurainTestServer(options: {
 
     if (method === 'POST' && parsed.pathname === '/api/v1/auth/login') {
       const params = new URLSearchParams(rawBody.toString('utf8'));
-      if (params.get('username') === 'runner' && params.get('password') === 'secret-pass') {
-        return sendJson(res, 200, { access_token: jwtToken, token_type: 'bearer' });
+      const clientType = String(req.headers['x-client-type'] ?? '').toLowerCase();
+      if (clientType === 'mobile') {
+        const challenge = params.get('code_challenge');
+        const challengeMethod = params.get('code_challenge_method');
+        if (!challenge || challengeMethod !== 'S256') {
+          return sendJson(res, 422, { detail: 'PKCE code_challenge and S256 required from mobile client' });
+        }
+        if (params.get('username') === 'mfa-runner' && params.get('password') === 'secret-pass') {
+          return sendJson(res, 200, { next_step: 'mfa', mfa_challenge: 'chal-1', methods: ['totp'] });
+        }
+        if (params.get('username') === 'runner' && params.get('password') === 'secret-pass') {
+          const sessionId = `sess-${pkceSessions.size + 1}`;
+          pkceSessions.set(sessionId, challenge);
+          return sendJson(res, 200, { next_step: 'exchange', session_id: sessionId });
+        }
+        return sendJson(res, 401, { detail: 'Invalid credentials' });
       }
-      return sendJson(res, 401, { detail: 'Invalid credentials' });
+      return sendJson(res, 422, { detail: 'Missing X-Client-Type' });
+    }
+
+    const exchangeMatch = parsed.pathname.match(/^\/api\/v1\/auth\/sessions\/([^/]+)\/tokens$/);
+    if (method === 'POST' && exchangeMatch) {
+      const sessionId = decodeURIComponent(exchangeMatch[1]!);
+      const expectedChallenge = pkceSessions.get(sessionId);
+      const body = JSON.parse(rawBody.toString('utf8') || '{}') as { code_verifier?: unknown };
+      if (!expectedChallenge || typeof body.code_verifier !== 'string') {
+        return sendJson(res, 400, { detail: 'Invalid PKCE exchange' });
+      }
+      const computed = createHash('sha256').update(body.code_verifier).digest('base64url');
+      if (computed !== expectedChallenge) {
+        return sendJson(res, 401, { detail: 'PKCE verifier mismatch' });
+      }
+      pkceSessions.delete(sessionId);
+      return sendJson(res, 200, {
+        next_step: 'tokens',
+        session_id: sessionId,
+        access_token: jwtToken,
+        token_type: 'bearer',
+        expires_in: 900,
+      });
     }
 
     if (parsed.pathname === '/api/v1/profile' && parsed.searchParams.get('redirect') === '1' && options.redirectTarget) {
@@ -128,18 +190,62 @@ export async function startEndurainTestServer(options: {
         calories: 320,
       };
       activities.push(created);
-      return sendJson(res, 201, created);
+      const jobId = `job-${ingestionJobs.size + 1}`;
+      ingestionJobs.set(jobId, { pollCount: 0, activityId: created.id, filename: 'session.gpx' });
+      res.writeHead(202, {
+        'content-type': 'application/json',
+        'content-location': `/api/v1/jobs/${jobId}`,
+      });
+      res.end(
+        JSON.stringify({
+          id: jobId,
+          status: 'queued',
+          kind: 'activity_upload',
+          filename: 'session.gpx',
+          activity_ids: [],
+        }),
+      );
+      return;
+    }
+
+    const jobMatch = parsed.pathname.match(/^\/api\/v1\/jobs\/([^/]+)$/);
+    if (method === 'GET' && jobMatch) {
+      const jobId = decodeURIComponent(jobMatch[1]!);
+      const job = ingestionJobs.get(jobId);
+      if (!job) return sendJson(res, 404, { detail: 'Job not found' });
+      job.pollCount += 1;
+      return sendJson(res, 200, {
+        id: jobId,
+        status: 'succeeded',
+        kind: 'activity_upload',
+        filename: job.filename,
+        activity_ids: [job.activityId],
+      });
+    }
+
+    const activityReadMatch = parsed.pathname.match(/^\/api\/v1\/activities\/([^/]+)$/);
+    if (method === 'GET' && activityReadMatch) {
+      const id = decodeURIComponent(activityReadMatch[1]!);
+      const found = activities.find((a) => a.id === id);
+      if (!found) return sendJson(res, 404, { detail: 'Activity not found' });
+      return sendJson(res, 200, found);
     }
 
     const exportMatch = parsed.pathname.match(/^\/api\/v1\/activities\/([^/]+)\/(export|file)$/);
     if (method === 'GET' && exportMatch) {
-      const [, , kind] = exportMatch;
+      const [, actId, kind] = exportMatch;
       if (kind === 'export') {
-        res.writeHead(200, { 'content-type': 'application/gpx+xml' });
+        res.writeHead(200, {
+          'content-type': 'application/gpx+xml',
+          'content-disposition': `attachment; filename="activity_${actId}.gpx"`,
+        });
         res.end('<?xml version="1.0"?><gpx version="1.1"><trk><name>Morning Tempo Run</name></trk></gpx>');
         return;
       }
-      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-disposition': `attachment; filename="activity_${actId}.fit"`,
+      });
       res.end(Buffer.from('.FIT-HEADER-BYTES', 'utf8'));
       return;
     }
@@ -149,7 +255,7 @@ export async function startEndurainTestServer(options: {
     }
 
     if (method === 'GET' && parsed.pathname === '/api/v1/health/stats/daily') {
-      return sendJson(res, 200, { items: healthDaily });
+      return sendJson(res, 200, healthDashboard);
     }
 
     sendJson(res, 404, { detail: `Unhandled ${method} ${parsed.pathname}` });

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -22,6 +23,8 @@ const FORWARDED_REQUEST_HEADERS = [
   'accept-language',
   'cache-control',
   'content-type',
+  'idempotency-key',
+  'if-match',
   'if-modified-since',
   'if-none-match',
 ] as const;
@@ -761,6 +764,7 @@ export function enforceEndurainApiPolicy(
     const isGears = s2 === 'gears' && (rel.length === 3 || rel.length === 4);
     const isHealthDaily = rel.length === 5 && s2 === 'health' && s3 === 'stats' && s4 === 'daily';
     const isHealthSub = rel.length === 4 && s2 === 'health' && Boolean(s3 && ALLOWED_HEALTH_SUBPATHS.has(s3));
+    const isJobRead = rel.length === 4 && s2 === 'jobs' && Boolean(s3);
 
     if (
       isProfile ||
@@ -770,7 +774,8 @@ export function enforceEndurainApiPolicy(
       isActivitySub ||
       isGears ||
       isHealthDaily ||
-      isHealthSub
+      isHealthSub ||
+      isJobRead
     ) {
       return;
     }
@@ -1043,7 +1048,14 @@ export async function loginEndurainWithPassword(input: {
   }
 
   const fetchImpl = input.fetchImpl ?? globalThis.fetch;
-  const form = new URLSearchParams({ username, password });
+  const codeVerifier = randomBytes(32).toString('base64url');
+  const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
+  const form = new URLSearchParams({
+    username,
+    password,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+  });
   const base = normalizedServerUrl.replace(/\/+$/u, '');
   let res: Response;
   try {
@@ -1078,16 +1090,83 @@ export async function loginEndurainWithPassword(input: {
   }
 
   const json = (await res.json().catch(() => null)) as {
+    next_step?: unknown;
+    session_id?: unknown;
     access_token?: unknown;
-    mfa_required?: unknown;
   } | null;
 
-  if (json?.mfa_required) {
+  if (json?.next_step === 'mfa') {
     return {
       ok: false,
       statusCode: 403,
       error: 'Account requires MFA. Generate an Endurain API key in Settings → Security → API Keys instead.',
     };
+  }
+
+  if (json?.next_step === 'password_change') {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: 'Endurain requires a password change before API sign-in. Complete it in the Endurain web UI first.',
+    };
+  }
+
+  if (json?.next_step === 'exchange') {
+    const sessionId = typeof json.session_id === 'string' ? json.session_id.trim() : '';
+    if (!sessionId || hasControlChars(sessionId) || sessionId.includes('/')) {
+      return {
+        ok: false,
+        statusCode: 502,
+        error: 'Endurain login returned an invalid session_id for PKCE token exchange.',
+      };
+    }
+
+    let exchangeRes: Response;
+    try {
+      exchangeRes = await fetchImpl(
+        `${base}/api/v1/auth/sessions/${encodeURIComponent(sessionId)}/tokens`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            'x-client-type': 'mobile',
+          },
+          body: JSON.stringify({ code_verifier: codeVerifier }),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(input.timeoutMs ?? 8000),
+        },
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        statusCode: 502,
+        error:
+          error instanceof Error
+            ? `Unable to complete Endurain PKCE token exchange: ${error.message}`
+            : 'PKCE token exchange failed.',
+      };
+    }
+
+    if (!exchangeRes.ok) {
+      return {
+        ok: false,
+        statusCode: exchangeRes.status,
+        error: `Endurain PKCE token exchange returned HTTP ${exchangeRes.status}.`,
+      };
+    }
+
+    const tokenJson = (await exchangeRes.json().catch(() => null)) as {
+      access_token?: unknown;
+    } | null;
+    if (typeof tokenJson?.access_token !== 'string' || !tokenJson.access_token.trim()) {
+      return {
+        ok: false,
+        statusCode: 502,
+        error: 'Endurain PKCE token exchange succeeded but did not return an access_token.',
+      };
+    }
+    return { ok: true, accessToken: tokenJson.access_token.trim(), serverUrl: normalizedServerUrl };
   }
 
   if (typeof json?.access_token !== 'string' || !json.access_token.trim()) {
