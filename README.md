@@ -1,3 +1,9 @@
+> **Independent Nimi adaptation** of [endurain-project/endurain](https://github.com/endurain-project/endurain)
+>
+> Nimi maintains this unofficial fork. No upstream endorsement is implied. [Report issues with this version to Nimi](https://github.com/nimiplatform/nimi/issues).
+>
+> Upstream maintainers are welcome to take over the integration. We honor requests to remove it even when the license allows continued use. [Adaptation policy](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 # Endurain (Local-First Nimi App)
 
 An unofficial, local-first Nimi App adaptation based on [Endurain](https://github.com/endurain-project/endurain) (upstream commit `dece710`, v0.22.3, AGPL-3.0). Not officially sponsored or endorsed by the Endurain project; see [LICENSE](./LICENSE) and [TRADEMARK.md](./TRADEMARK.md).

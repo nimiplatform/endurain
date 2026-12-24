@@ -23,4 +23,4 @@ Connect directly to your own self-hosted **Endurain** FastAPI server (`/api/v1/*
 ## Limits and help
 
 - Administrative routes (`/api/v1/server-settings/*`, `/api/v1/users/*`, `/api/v1/profile/api-keys*`) are blocked by the companion proxy.
-- Adapted under the GNU Affero General Public License v3.0 (AGPL-3.0-only) from [Endurain](https://github.com/joaovitoriasilva/endurain). Report Nimi companion issues at [nimiplatform/endurain](https://github.com/nimiplatform/endurain/issues).
+- Adapted under the GNU Affero General Public License v3.0 (AGPL-3.0-only) from [Endurain](https://github.com/joaovitoriasilva/endurain). Report Nimi companion issues on the [Nimi issue tracker](https://github.com/nimiplatform/nimi/issues).
